@@ -198,6 +198,17 @@ div.stButton > button[kind="primary"] {
 hr { border-color:var(--line); }
 div[data-testid="stDataFrame"] { border-radius:12px; overflow:hidden; }
 .small-note { color:#8A95A2; font-size:11px; line-height:1.6; }
+/* BOOK COMMUNITY */
+.community-post {background:#fff;border:1px solid var(--line);border-radius:17px;padding:19px 21px;margin:12px 0;box-shadow:0 8px 20px rgba(29,43,58,.04);}
+.community-author {font-size:12px;font-weight:700;color:#203B58;}
+.community-time {font-size:10px;color:#9AA4AE;margin-left:8px;}
+.community-topic {display:inline-block;background:#EAF0F3;color:#426176;border-radius:30px;padding:4px 9px;font-size:10px;font-weight:700;}
+.community-book {background:#F7F4ED;border-left:3px solid #D6AD62;padding:10px 13px;border-radius:0 10px 10px 0;color:#536274;font-size:12px;margin:12px 0;}
+.community-comment {background:#F7F8F8;border-radius:10px;padding:9px 12px;margin:7px 0;font-size:11px;color:#536274;}
+.community-hero {background:linear-gradient(115deg,#14283F 0%,#203B58 68%,#31536A 100%);border-radius:20px;padding:25px 28px;color:#F8F5ED;margin:10px 0 20px;}
+.community-hero h2 {font-family:'Playfair Display',serif;color:#FFF9EE;margin:0 0 6px;}
+.community-hero p {color:#D9E0E7;font-size:12px;margin:0;line-height:1.7;}
+
 
 @media(max-width:700px) {
  .hero { padding:25px 22px; }
@@ -970,6 +981,41 @@ engine = load_engine(str(csv_path))
 df = engine.df.copy()
 EXTRA, EXTRA_COLS = load_extra(str(csv_path))
 
+# ----------------------------- BOOK COMMUNITY: PENYIMPANAN
+COMMUNITY_FILE = Path(__file__).parent / "bookly_community.json"
+
+def load_community_posts():
+    try:
+        data = json.loads(COMMUNITY_FILE.read_text(encoding="utf-8")) if COMMUNITY_FILE.exists() else []
+        return data if isinstance(data, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+def save_community_posts(posts):
+    try:
+        COMMUNITY_FILE.write_text(json.dumps(posts, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as error:
+        st.warning(f"Data komunitas tidak dapat disimpan: {error}")
+
+def community_book_options():
+    return ["Tidak mengaitkan buku"] + [
+        f"{safe_text(row.get('judul'))} — {safe_text(row.get('author'))}"
+        for _, row in df[["judul", "author"]].drop_duplicates().iterrows()
+    ]
+
+def add_community_post(author, topic, content, book_title=None):
+    from datetime import datetime
+    posts = st.session_state.community_posts
+    posts.insert(0, {
+        "id": datetime.now().strftime("%Y%m%d%H%M%S%f"),
+        "author": author, "topic": topic, "content": content.strip(),
+        "book": book_title, "created_at": datetime.now().strftime("%d %b %Y, %H:%M"),
+        "likes": [], "comments": []
+    })
+    st.session_state.community_posts = posts
+    save_community_posts(posts)
+
+
 
 # ----------------------------- MATERI 12: SESSION STATE APLIKASI
 if "active_genre" not in st.session_state:
@@ -983,6 +1029,9 @@ if "search_history" not in st.session_state:
 
 if "last_action" not in st.session_state:
     st.session_state.last_action = ""
+
+if "community_posts" not in st.session_state:
+    st.session_state.community_posts = load_community_posts()
 
 
 # ----------------------------- MATERI 13: PENCARIAN DAN DETEKSI GENRE
@@ -1034,6 +1083,7 @@ with st.sidebar:
             "Buku Favorit",
             "Riwayat Pencarian",
             "Top 10 Buku",
+            "Book Community",
             "Tentang Sistem"
         ],
         label_visibility="collapsed",
@@ -1720,6 +1770,73 @@ elif page == "Top 10 Buku":
 
         st.divider()
 
+
+
+# ----------------------------- HALAMAN BOOK COMMUNITY
+elif page == "Book Community":
+    st.markdown("""
+    <div class="community-hero"><div class="eyebrow">BOOKLY READING CIRCLE</div>
+    <h2>Book Community</h2><p>Tempat berbagi cerita, ulasan, rekomendasi, dan berdiskusi dengan sesama pecinta buku.</p></div>
+    """, unsafe_allow_html=True)
+    posts = st.session_state.community_posts
+    total_comments = sum(len(post.get("comments", [])) for post in posts)
+    total_likes = sum(len(post.get("likes", [])) for post in posts)
+    c1,c2,c3=st.columns(3)
+    for col,label,value in [(c1,"DISKUSI",len(posts)),(c2,"APRESIASI",total_likes),(c3,"KOMENTAR",total_comments)]:
+        with col:
+            st.markdown(f'<div class="metric"><div class="label">{label}</div><div class="value">{fmt_num(value)}</div><div class="hint">Aktivitas komunitas BOOKLY</div></div>',unsafe_allow_html=True)
+    st.markdown('<div class="section-head"><div><h2>Bagikan sesuatu</h2><p>Tulis ulasan, ajukan pertanyaan, atau rekomendasikan bacaan.</p></div></div>',unsafe_allow_html=True)
+    with st.form("community_post_form",clear_on_submit=True):
+        topic=st.selectbox("Topik diskusi",["Ulasan Buku","Rekomendasi","Diskusi Santai","Tanya Pembaca","Reading Challenge"])
+        book_options=community_book_options()
+        selected_book=st.selectbox("Buku terkait (opsional)",book_options)
+        content=st.text_area("Apa yang ingin kamu bagikan?",placeholder="Ceritakan pendapatmu tentang buku yang sedang dibaca...",max_chars=1200)
+        submit=st.form_submit_button("✦ Publikasikan diskusi",type="primary",use_container_width=True)
+    if submit:
+        if len(content.strip())<5: st.warning("Tulis diskusi minimal 5 karakter sebelum dipublikasikan.")
+        else:
+            book=None if selected_book=="Tidak mengaitkan buku" else selected_book.split(" — ")[0]
+            add_community_post(st.session_state.get("login_username","Pembaca"),topic,content,book)
+            st.toast("Diskusimu berhasil ditambahkan!")
+            st.rerun()
+    st.markdown('<div class="section-head"><div><h2>Ruang diskusi</h2><p>Jelajahi obrolan terbaru dari pembaca BOOKLY.</p></div></div>',unsafe_allow_html=True)
+    fcol,scol=st.columns([2,1])
+    with fcol: filter_topic=st.selectbox("Filter topik",["Semua topik","Ulasan Buku","Rekomendasi","Diskusi Santai","Tanya Pembaca","Reading Challenge"],key="community_topic_filter")
+    with scol: sort_feed=st.selectbox("Urutan",["Terbaru","Paling disukai"],key="community_feed_sort")
+    visible=list(posts)
+    if filter_topic!="Semua topik": visible=[p for p in visible if p.get("topic")==filter_topic]
+    if sort_feed=="Paling disukai": visible.sort(key=lambda p:len(p.get("likes",[])),reverse=True)
+    if not visible: st.info("Belum ada diskusi. Jadilah orang pertama yang memulai obrolan!")
+    else:
+        for post in visible:
+            pid=str(post.get("id","post")); author=html.escape(str(post.get("author","Pembaca"))); topic_html=html.escape(str(post.get("topic","Diskusi"))); created=html.escape(str(post.get("created_at",""))); body=html.escape(str(post.get("content",""))).replace("\n","<br>")
+            book=post.get("book"); book_html=f'<div class="community-book">📚 Sedang dibahas: <b>{html.escape(str(book))}</b></div>' if book else ""
+            st.markdown(f'<div class="community-post"><div><span class="community-author">◉ {author}</span><span class="community-time">{created}</span></div><div style="margin:9px 0"><span class="community-topic">{topic_html}</span></div><div style="font-size:13px;line-height:1.75;color:#3A4A5C">{body}</div>{book_html}</div>',unsafe_allow_html=True)
+            likes=post.setdefault("likes",[]); comments=post.setdefault("comments",[]); current=st.session_state.get("login_username","Pembaca")
+            ac,cc,_=st.columns([1.2,1.4,5])
+            with ac:
+                label="♥ Disukai" if current in likes else "♡ Suka"
+                if st.button(label,key=f"community_like_{pid}",use_container_width=True):
+                    likes.remove(current) if current in likes else likes.append(current)
+                    save_community_posts(posts); st.rerun()
+            with cc: st.caption(f"💬 {len(comments)} komentar")
+            with st.expander("Lihat komentar & balas diskusi"):
+                if comments:
+                    for comment in comments:
+                        ca=html.escape(str(comment.get("author","Pembaca"))); ct=html.escape(str(comment.get("text",""))); ctime=html.escape(str(comment.get("created_at","")))
+                        st.markdown(f'<div class="community-comment"><b>{ca}</b><span style="color:#9AA4AE"> · {ctime}</span><br>{ct}</div>',unsafe_allow_html=True)
+                else: st.caption("Belum ada komentar. Mulai percakapan di sini.")
+                with st.form(f"community_comment_form_{pid}",clear_on_submit=True):
+                    reply=st.text_input("Tulis komentar",placeholder="Tambahkan tanggapan yang sopan...")
+                    reply_submit=st.form_submit_button("Kirim komentar")
+                if reply_submit:
+                    if not reply.strip(): st.warning("Komentar tidak boleh kosong.")
+                    else:
+                        from datetime import datetime
+                        comments.append({"author":current,"text":reply.strip(),"created_at":datetime.now().strftime("%d %b %Y, %H:%M")})
+                        save_community_posts(posts); st.rerun()
+    st.markdown("---")
+    st.markdown('<div class="small-note">Postingan, suka, dan komentar disimpan lokal pada file <b>bookly_community.json</b>. Untuk komunitas lintas perangkat, BOOKLY perlu menggunakan database online.</div>',unsafe_allow_html=True)
 
 # ----------------------------- MATERI 23: TENTANG SISTEM
 elif page == "Tentang Sistem":
